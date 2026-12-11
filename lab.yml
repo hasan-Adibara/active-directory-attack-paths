@@ -1,0 +1,64 @@
+# Lab: AD attack-path walk (active-directory-attack-paths)
+# A real domain controller cannot be faithfully reproduced in docker, but Samba
+# AD DC gives you genuine LDAP (389/636), Kerberos (88), ACLs and group
+# membership -- enough to stand up the fixture edges and export a graph.
+#
+# SETUP (~20 minutes, isolated lab network only):
+#   1. docker compose -f active-directory-attack-paths-lab.yml up -d
+#   2. Wait ~60s for provisioning, then verify the domain:
+#        docker exec ad-dc samba-tool user list
+#   3. Create the fixture principals inside the DC:
+#        docker exec ad-dc samba-tool user create svc_helpdesk 'Lab!Pass1' --random-password --must-change-at-next-login=no
+#      (repeat pattern for svc_sql; use --random-password off -- the shown
+#       password is lab-only)
+#        docker exec ad-dc samba-tool user create svc_sql 'Lab!Pass2' --must-change-at-next-login=no
+#        docker exec ad-dc samba-tool user add svc_helpdesk 'Domain Users'
+#   4. Grant the fixture edges (run on the DC; each maps to one README edge):
+#        # ForceChangePassword:
+#        docker exec ad-dc samba-tool dsacl set --sddl='(OA;;CR;00299570-246d-11d0-a768-00aa006e0529;;;<svc_helpdesk_SID>)' \
+#            --objectdn='CN=svc_sql,CN=Users,DC=lab,DC=local'
+#        # GenericAll on the "workstation" (use a second DC member account):
+#        docker exec ad-dc samba-tool dsacl set --sddl='(A;;GA;;;<svc_sql_SID>)' \
+#            --objectdn='CN=WS0142,CN=Computers,DC=lab,DC=local'
+#      Get SIDs with: docker exec ad-dc samba-tool user show svc_helpdesk
+#   5. From the attacker box, dump the edges (the "graph collection" step):
+#        docker exec ad-attacker ldapsearch -x -H ldap://ad-dc \
+#          -D 'svc_helpdesk@lab.local' -w 'Lab!Pass1' \
+#          -b 'DC=lab,DC=local' '(objectClass=*)' nTSecurityDescriptor member
+#   6. Feed the parsed edges to the offline planner:
+#        python v5-poc/active-directory-attack-paths-poc.py
+#   7. Expected: the planner prints the shortest weighted path to DA-GROUP and
+#      the cheapest single-edge cut -- the exact slide the report uses.
+#   8. Detection exercise: enable Samba's "dsdb audit" (smb.conf: logging,
+#       full_audit) before step 4, then correlate each edge grant with one
+#       audit line -- the docker analogue of Windows Event 5136.
+#
+# All credentials and hostnames below are lab-only. Never point these commands
+# at a production directory.
+
+services:
+  ad-dc:
+    image: ghcr.io/quel/samba-ad-dc:latest
+    container_name: ad-dc
+    hostname: dc01
+    environment:
+      REALM: LAB.LOCAL
+      DOMAIN: LAB
+      ADMIN_PASS: 'Lab!Admin1'
+    ports:
+      - "127.0.0.1:389:389"
+      - "127.0.0.1:636:636"
+      - "127.0.0.1:88:88"
+    stdin_open: true
+    tty: true
+
+  ad-attacker:
+    image: alpine:3.19
+    container_name: ad-attacker
+    depends_on:
+      - ad-dc
+    command: ["sh", "-c", "apk add --no-cache openldap-clients && sleep infinity"]
+    entrypoint: []
+    network_mode: "service:ad-dc"
+
+# One-shot setup: docker compose -f active-directory-attack-paths-lab.yml up -d
