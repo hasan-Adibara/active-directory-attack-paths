@@ -140,3 +140,14 @@ Expected output shape: `[PATH] svc_helpdesk -> GRP_LEGACY -> DA-GROUP (cost 6)`,
 ---
 
 **Hasan Adibara** -- Pentest Team Lead (MTN Irancell), Red Team Operations, Web & Network Penetration Testing. PTES / OWASP / MITRE ATT&CK.
+
+## The senior layer
+
+### Where it breaks at scale
+BloodHound finds the paths; what it does not find is the *stale* truth — the graph you collected on day one describes an estate that the helpdesk has been rearranging since. The senior failure is walking a path whose edge disappeared on day two. At scale, collection cadence is an operational decision: re-collect the blast-radius neighborhood of any path you are actively walking, and treat "edge confirmed dead" as intelligence, not failure.
+
+### The advanced variant
+Own the non-graph edges that make senior DA demonstrations possible: shadow credentials (msDS-KeyCredentialLink abuse that sidesteps password changes entirely), UnPAC-the-hash on smart-card accounts, and the certificate escape routes through ADCS misconfiguration — ESC1-ESC8 as a family, not a list. The advanced proof is DA through a path the blue team has never staged a detection for, then — the part almost nobody does — writing the detection rule for the exact telemetry your own path generated before you leave.
+
+### The hand-off
+Certificate-route depth is in `adcs-security-assessment`; Kerberos-protocol-level abuse is the protocol mirror in `kerberos-attack-cheatsheet`; the detections you owe the defender belong in `sigma-detection-rules` and `mitre-attack-mapping-lab`.
